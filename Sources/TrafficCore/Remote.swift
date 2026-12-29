@@ -96,6 +96,8 @@ public struct Machine: Identifiable, Hashable, Sendable {
     public let destination: String
     public let system: System
     public let online: Bool
+    /// Its address on the tailnet. Tailscale makes sure that only this machine can answer there.
+    var address: String?
     /// For a host that was asked for by name, which may only be known from an included file.
     var usesAllSettings = false
 
@@ -118,9 +120,11 @@ public struct Machine: Identifiable, Hashable, Sendable {
         return peers.values.compactMap { peer in
             guard let system = System(rawValue: peer["OS"] as? String ?? ""), let dns = peer["DNSName"] as? String, !dns.isEmpty else { return nil }
             let id = dns.hasSuffix(".") ? String(dns.dropLast()) : dns
-            let addresses = [id] + (peer["TailscaleIPs"] as? [String] ?? [])
+            let numbers = peer["TailscaleIPs"] as? [String] ?? []
+            // SSH settings can also use the short name, which is the part before the first dot.
+            let addresses = [id] + numbers + id.split(separator: ".").prefix(1).map(String.init)
             return Machine(id: id, name: peer["HostName"] as? String ?? id, destination: addresses.lazy.compactMap { hosts[$0] }.first ?? id,
-                           system: system, online: peer["Online"] as? Bool == true)
+                           system: system, online: peer["Online"] as? Bool == true, address: numbers.first)
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
     }
 
@@ -227,8 +231,11 @@ final class RemoteMachine: @unchecked Sendable {
     private func ssh(_ command: String) -> (process: Process, errors: Pipe) {
         let process = Process(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        let options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=3", "Compression=yes",
+        var options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=3", "Compression=yes",
                        "RemoteCommand=none", "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "LogLevel=ERROR"]
+        // Tailscale has already checked which machine this is, so its key can be accepted the first time.
+        // A key that has changed is still refused.
+        if let address = machine.address { options += ["HostName=\(address)", "StrictHostKeyChecking=accept-new"] }
         process.arguments = (machine.usesAllSettings ? [] : ["-F", Machine.sshSettings]) + ["-T"] + options.flatMap { ["-o", $0] } + ["--", machine.destination, command]
         process.standardError = errors
         return (process, errors)

@@ -8,7 +8,8 @@ out="${1:-dist}"
 scratch="${SCRATCH:-.build}"
 swift build -c release --scratch-path "$scratch"
 app="$out/Traffic.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp AppIcon.icns "$app/Contents/Resources/"
 # Remove the old files first. Writing over a program that is running makes macOS kill it.
 rm -f "$app/Contents/MacOS/Traffic" "$app/Contents/MacOS/traffic-log"
 cp "$scratch/release/Traffic" "$scratch/release/traffic-log" "$app/Contents/MacOS/"
@@ -19,6 +20,7 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>CFBundleName</key><string>Traffic</string>
 <key>CFBundleIdentifier</key><string>local.traffic</string>
 <key>CFBundleExecutable</key><string>Traffic</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
