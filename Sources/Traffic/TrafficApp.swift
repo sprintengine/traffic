@@ -16,7 +16,7 @@ struct TrafficApp: App {
 
 /// What the list of apps is measured by.
 enum Measure: String, CaseIterable {
-    case data = "Data used", speed = "Network now", cpu = "CPU", gpu = "GPU", memory = "Memory"
+    case cpu = "CPU", gpu = "GPU", memory = "Memory", speed = "Network", data = "Data"
     var isNetwork: Bool { self == .data || self == .speed }
 }
 

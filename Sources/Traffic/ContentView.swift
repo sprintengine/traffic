@@ -20,9 +20,8 @@ struct MachineView: View {
     let report: Report?
 
     var body: some View {
-        @Bindable var model = model
         NavigationSplitView {
-            AppList().navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 460)
+            AppList().navigationSplitViewColumnWidth(min: 320, ideal: 340, max: 460)
         } detail: {
             if let problem = report?.problem {
                 ContentUnavailableView(problem, systemImage: "wifi.slash")
@@ -36,13 +35,6 @@ struct MachineView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("All machines", systemImage: "chevron.backward") { model.open(nil) }
-            }
-            ToolbarItem {
-                Picker("Measure", selection: $model.measure) {
-                    ForEach(Measure.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .help("Data used is counted from when Traffic started watching")
             }
         }
     }
@@ -78,6 +70,15 @@ struct AppList: View {
                         }
                     }
             }
+        }
+        // Kept out of the toolbar, which hides it in a menu when the window is narrow.
+        .safeAreaInset(edge: .top) {
+            Picker("Measure", selection: $model.measure) {
+                ForEach(Measure.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .help("Network is what passes now. Data is everything since Traffic started watching.")
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .safeAreaInset(edge: .bottom) {
             if measure.isNetwork {
@@ -372,7 +373,12 @@ struct UsageChart: View {
             HStack {
                 Text(name).font(.headline)
                 Spacer()
-                Text(readout ?? now).monospacedDigit().lineLimit(1)
+                // A narrow card shows only the first part, such as 14.8 GB.
+                ViewThatFits(in: .horizontal) {
+                    Text(readout ?? now)
+                    Text((readout ?? now).components(separatedBy: readout == nil ? " of " : ",")[0])
+                }
+                .monospacedDigit().lineLimit(1)
             }
             VStack(spacing: 0) {
                 Divider()
