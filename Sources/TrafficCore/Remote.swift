@@ -308,7 +308,7 @@ final class RemoteMachine: @unchecked Sendable {
 
     static func explain(_ error: String, name: String, isMac: Bool = false) -> String {
         if isMac, ["Permission denied", "Host key verification failed", "host key is known", "refused"].contains(where: error.contains) {
-            return "Open Traffic on \(name) to see it here."
+            return "Open Traffic on \(name) to see it here. If it isn't on your own Tailscale account, set up an SSH login that works without a password."
         }
         if error.contains("Permission denied") { return "\(name) didn't accept your SSH key. Set up a login that works without a password, and Traffic will connect." }
         if error.contains("Host key verification failed") || error.contains("host key is known") {

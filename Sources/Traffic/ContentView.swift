@@ -169,7 +169,9 @@ struct DetailView: View {
             columns(memoryUse)
         }
         if apps.contains(where: { ($0.usage?.processes.count ?? 0) > 1 }) {
-            columns { ProcessList(processes: $0.usage?.processes ?? []).raised() }
+            columns { app in
+                if let processes = app.usage?.processes, !processes.isEmpty { ProcessList(processes: processes).raised() } else { Color.clear.frame(height: 0) }
+            }
         }
     }
 

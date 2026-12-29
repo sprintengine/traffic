@@ -2,8 +2,11 @@ import Foundation
 
 /// The Tailscale program, which knows the machines on your network and who owns each one.
 enum Tailscale {
-    static let tool: String? = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
-        .first(where: FileManager.default.isExecutableFile)
+    /// Looked up each time, because it can be installed while the app is open.
+    static var tool: String? {
+        ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
+            .first(where: FileManager.default.isExecutableFile)
+    }
 
     static func json(_ arguments: String...) -> [String: Any]? {
         guard let tool, let data = Machine.output(tool, arguments) else { return nil }
@@ -114,11 +117,11 @@ final class Share: @unchecked Sendable {
     init(isAllowed: @escaping @Sendable (String) -> Bool = { Tailscale.isMine($0) }) { self.isAllowed = isAllowed }
 
     func start() {
-        guard let tool = Tailscale.tool, let port = listen() else { return }
+        guard let port = listen() else { return }
         Thread.detachNewThread { [self] in
             while !lock.withLock({ stopped }) {
-                offer(tool, port)
-                // Tailscale may be signed out or still starting, or something else may have the port.
+                if let tool = Tailscale.tool { offer(tool, port) }
+                // Tailscale may be missing, signed out or still starting, or something else may have the port.
                 for _ in 0..<60 where !lock.withLock({ stopped }) { Thread.sleep(forTimeInterval: 0.5) }
             }
         }
