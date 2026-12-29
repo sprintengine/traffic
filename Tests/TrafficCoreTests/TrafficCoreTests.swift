@@ -253,6 +253,18 @@ final class TrafficCoreTests: XCTestCase {
         XCTAssertEqual(scan.page(drive: "", path: ["gone"]).items.count, 0)
     }
 
+    func testAStoppedMeasurementLetsGoOfItsFolders() throws {
+        let root = NSTemporaryDirectory() + "traffic-disk-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: root + "/a/b", withIntermediateDirectories: true)
+        let scan = DiskScan(root: root, least: 0)
+        scan.start()
+        scan.wait()
+        XCTAssertEqual(scan.page(drive: "", path: []).items.map(\.name), ["a"])
+        scan.stop()
+        XCTAssertEqual(scan.page(drive: "", path: []).items.count, 0)
+    }
+
     func testAsksAboutADiskOverTheConnection() throws {
         guard case .disk(let request)? = Question(#"{"drive":"Disk","path":["Users"],"again":false}"#) else { return XCTFail() }
         XCTAssertEqual(request, DiskRequest(drive: "Disk", path: ["Users"]))

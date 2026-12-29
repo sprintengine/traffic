@@ -16,7 +16,7 @@ To compare two apps, click one and Command-click the other. To compare apps on t
 
 The computers in these pictures are made up.
 
-Only the Disk page needs a permission: Full Disk Access, in System Settings under Privacy & Security. The page tells you when it is missing. Each Mac needs it for its own drives.
+Only the Disk page needs a permission: Full Disk Access, in System Settings under Privacy & Security. The page tells you when it is missing, and you drag the app from there into the list. Each Mac needs it for its own drives.
 
 It needs no admin rights and never reads the contents of your traffic. The byte counts come from the system's own counters. To name the far end of a connection, it asks your DNS server which name belongs to the address.
 
@@ -52,6 +52,7 @@ macOS ties Full Disk Access to the signature. Set `SIGN` to the name of a signin
 - macOS counts CPU for each process, not for each window. Browser-style apps use a process for most windows and tabs, so those can be told apart, but not by name, because the browser doesn't tell other apps which page belongs to which process. The browser's own task manager lists both, and Traffic shows the process number to look for. Their GPU use can't be split.
 - On Linux without admin rights, only TCP connections of your own programs belong to an app. The machine's total covers everything.
 - On Windows, traffic for each app needs an SSH login with admin rights, and covers TCP only. The machine's total covers everything.
+- `traffic-log disk` runs with the permissions of your terminal, so macOS can ask about a protected folder.
 - Only Macs can show what is on their drives.
 - When copies of a file share their space on a drive, each copy is counted in full. So folders can add up to more than the drive holds.
 - Totals start when you open the app.

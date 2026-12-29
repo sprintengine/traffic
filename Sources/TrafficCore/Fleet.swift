@@ -68,6 +68,7 @@ public final class Fleet: @unchecked Sendable {
         }
         usage.start { [weak self] s in
             guard let self else { return }
+            disks.keep(s.health?.disks ?? [])
             update(this.id, onReport) { $0.usage = s }
             if share?.isWanted() == true { share?.send(Frame(usage: s.newest)) }
         }

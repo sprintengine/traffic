@@ -22,8 +22,8 @@ struct DiskView: View {
     var body: some View {
         let page = model.page
         Group {
-            if page?.allowed == false {
-                NeedsAccess(machine: machine)
+            if let page, page.access != .given {
+                NeedsAccess(machine: machine, overSSH: page.access == .missingOverSSH)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -171,21 +171,28 @@ private struct ItemRow: View {
 /// Shown instead of letting macOS ask about one folder after another.
 private struct NeedsAccess: View {
     let machine: Machine
+    let overSSH: Bool
 
     var body: some View {
-        let isHere = machine.id == Fleet.here
-        ContentUnavailableView {
-            Label("Traffic can't see inside the drives yet", systemImage: "externaldrive.badge.questionmark")
-        } description: {
-            Text(isHere ? "Turn on Traffic under Full Disk Access. macOS then asks to reopen the app."
-                        : "On \(machine.name), open System Settings, Privacy & Security, Full Disk Access, and turn on Traffic.")
-        } actions: {
-            if isHere {
-                Button("Open System Settings") {
+        VStack(spacing: 18) {
+            if machine.id == Fleet.here {
+                let app = Bundle.main.bundleURL
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 96, height: 96)
+                    .onDrag { NSItemProvider(object: app as NSURL) }
+                    .accessibilityLabel("Traffic")
+                Text("Drag Traffic into Full Disk Access").font(.title2.weight(.semibold))
+                Text("Then Traffic can show what is on your drives. macOS asks to reopen it first.").foregroundStyle(.secondary)
+                Button("Open Full Disk Access") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                 }
+            } else {
+                Image(systemName: "externaldrive").font(.system(size: 48)).foregroundStyle(.secondary)
+                Text(overSSH ? "Open Traffic on \(machine.name) to see what is on its drives" : "Traffic needs Full Disk Access on \(machine.name)")
+                    .font(.title2.weight(.semibold))
+                if !overSSH { Text("Open Disk in Traffic on that Mac, and it shows you how.").foregroundStyle(.secondary) }
             }
         }
+        .multilineTextAlignment(.center).padding(24)
     }
 }
 

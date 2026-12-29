@@ -35,8 +35,14 @@ public struct DiskPage: Codable, Sendable, Equatable {
     /// Folders on the drive that couldn't be opened.
     public var closed = 0
     public var finished: Date?
+    public var access = Access.given
+
     /// Whether macOS lets Traffic look inside the drives.
-    public var allowed = true
+    public enum Access: String, Codable, Sendable {
+        case given, missing
+        /// Read over SSH, where the permission that Traffic has doesn't count.
+        case missingOverSSH
+    }
 }
 
 /// Measures the folders on a drive, with the results so far available at any time.
@@ -87,7 +93,15 @@ final class DiskScan: @unchecked Sendable {
         }
     }
 
-    func stop() { state.withLock { stopped = true; queue = []; state.broadcast() } }
+    func stop() {
+        state.withLock {
+            stopped = true
+            queue = []
+            // Folders and the folders inside them hold on to each other, so they are let go here.
+            top.folders = [:]
+            state.broadcast()
+        }
+    }
 
     /// Waits until everything is measured.
     func wait() { state.withLock { while finished == nil, !stopped { state.wait() } } }
@@ -109,6 +123,7 @@ final class DiskScan: @unchecked Sendable {
     }
 
     private func add(_ found: Found?, to folder: Folder) {
+        guard !stopped else { return }
         if let found {
             measured += found.count
             folder.files = found.files
@@ -218,13 +233,26 @@ final class DiskScan: @unchecked Sendable {
 final class DiskWatch: @unchecked Sendable {
     private let lock = NSLock()
     private var scans: [String: DiskScan] = [:]
+    private let overSSH: Bool
+
+    init(overSSH: Bool = false) { self.overSSH = overSSH }
+
+    /// Forgets the drives that are gone. The next one with the same name can be another drive.
+    func keep(_ drives: [Disk]) {
+        lock.withLock {
+            for (name, scan) in scans where !drives.contains(where: { $0.name == name }) {
+                scan.stop()
+                scans[name] = nil
+            }
+        }
+    }
 
     func page(_ request: DiskRequest) -> DiskPage? {
         // Only a drive that is listed can be measured, whatever another machine asks for.
         guard let place = Disk.places()[request.drive] else { return nil }
         guard DiskWatch.isAllowed else {
             var page = DiskPage(drive: request.drive, path: request.path)
-            page.allowed = false
+            page.access = overSSH ? .missingOverSSH : .missing
             return page
         }
         let scan = lock.withLock { () -> DiskScan in

@@ -139,6 +139,10 @@ final class Model {
     private func showNews() {
         let news = inbox.take()
         if !news.isEmpty { reports.merge(news) { $1 } }
+        // The drive that is being looked at can be taken out.
+        if let place, let current, reports[current]?.usage != nil, !drives.contains(where: { $0.name == place.drive }) {
+            if drives.isEmpty { self.place = nil; page = nil; measure = .cpu } else { lookInFullest() }
+        }
     }
 
     func open(_ machine: String?) {

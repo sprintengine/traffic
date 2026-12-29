@@ -43,7 +43,7 @@ struct HistoryKeeper<Value> {
 enum Reader {
     static func main(temporary: Bool) -> Never {
         if temporary { removeSelf() }
-        let engine = Engine(), usage = UsageEngine()
+        let engine = Engine(), usage = UsageEngine(), disks = DiskWatch(overSSH: true)
         let local = Flag(), output = NSLock(), encoder = JSONEncoder()
         @Sendable func send(_ frame: Frame) {
             output.lock(); defer { output.unlock() }
@@ -51,8 +51,10 @@ enum Reader {
             do { try FileHandle.standardOutput.write(contentsOf: line + [10]) } catch { engine.stop(); exit(0) }
         }
         engine.start(includeLocal: { local.value }) { send(Frame(traffic: $0.newest)) }
-        usage.start { send(Frame(usage: $0.newest)) }
-        let disks = DiskWatch()
+        usage.start {
+            disks.keep($0.health?.disks ?? [])
+            send(Frame(usage: $0.newest))
+        }
         while let line = readLine() {
             switch Question(line) {
             case .includeLocal(let on): local.value = on
