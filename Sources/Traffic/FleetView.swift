@@ -6,29 +6,25 @@ struct FleetView: View {
     @Environment(Model.self) private var model
 
     var body: some View {
-        let online = model.machines.filter(\.online), offline = model.machines.filter { !$0.online }
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 20, alignment: .top)], alignment: .leading, spacing: 20) {
-                    ForEach(online) { machine in
-                        Button { model.open(machine.id) } label: {
-                            MachineCard(machine: machine, report: model.reports[machine.id])
-                        }
-                        .buttonStyle(.plain)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 20, alignment: .top)], alignment: .leading, spacing: 20) {
+                ForEach(model.machines.filter(\.online)) { machine in
+                    Button { model.open(machine.id) } label: {
+                        MachineCard(machine: machine, report: model.reports[machine.id])
                     }
-                }
-                if !offline.isEmpty {
-                    Text("\(offline.map(\.name).formatted()) \(offline.count == 1 ? "is" : "are") offline").foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
                 }
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color.ground)
     }
 }
 
 struct MachineCard: View {
     let machine: Machine
     let report: Report?
+    @State private var pointed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -59,9 +55,8 @@ struct MachineCard: View {
                 Text(report?.problem ?? "Connecting…").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(Rectangle())
+        .raised(pointed ? .cardUnderPointer : .card)
+        .onHover { pointed = $0 }
     }
 
     private func duration(_ seconds: Double) -> String {

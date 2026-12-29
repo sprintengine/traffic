@@ -128,7 +128,7 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 columns { app in
                     HStack(spacing: 12) {
                         AppIcon(app: app, side: 40)
@@ -146,17 +146,18 @@ struct DetailView: View {
             }
             .padding(24)
         }
+        .background(Color.ground)
     }
 
     private func columns(@ViewBuilder _ content: @escaping (AppInfo) -> some View) -> some View {
-        HStack(alignment: .top, spacing: 36) {
+        HStack(alignment: .top, spacing: 18) {
             ForEach(apps) { content($0).frame(maxWidth: .infinity, alignment: .topLeading) }
         }
     }
 
     @ViewBuilder private var usage: some View {
         if apps.count == 1 {
-            HStack(alignment: .top, spacing: 28) {
+            HStack(alignment: .top, spacing: 18) {
                 cpu(apps[0])
                 if hasGPU { gpu(apps[0]) }
                 memoryUse(apps[0])
@@ -167,7 +168,7 @@ struct DetailView: View {
             columns(memoryUse)
         }
         if apps.contains(where: { ($0.usage?.processes.count ?? 0) > 1 }) {
-            columns { ProcessList(processes: $0.usage?.processes ?? []) }
+            columns { ProcessList(processes: $0.usage?.processes ?? []).raised() }
         }
     }
 
@@ -213,10 +214,11 @@ struct DetailView: View {
                     HistoryChart(history: app.traffic?.history ?? [], peak: peak, hovered: $hovered)
                     Text("\(app.text(.data)) since Traffic started watching").foregroundStyle(.secondary)
                 }
+                .raised()
             }
             let totals = traffic.flatMap(\.kinds).reduce(into: [Kind: Int64]()) { $0[$1.kind, default: 0] += $1.bytes.total }
             ForEach(totals.keys.sorted { (totals[$0]!, $1.rawValue) > (totals[$1]!, $0.rawValue) }, id: \.self) { kind in
-                columns { KindSection(app: $0, kind: kind, explain: apps.count == 1) }
+                columns { KindSection(app: $0, kind: kind, explain: apps.count == 1).raised() }
             }
         }
     }
@@ -380,6 +382,7 @@ struct UsageChart: View {
             .accessibilityElement()
             .accessibilityLabel("\(name) over the last five minutes, now \(now)")
         }
+        .raised()
     }
 
     private var readout: String? {
