@@ -16,7 +16,7 @@ struct TrafficApp: App {
 
 /// What the list of apps is measured by.
 enum Measure: String, CaseIterable {
-    case data = "Data used", speed = "Network now", cpu = "CPU", gpu = "GPU", memory = "Memory"
+    case cpu = "CPU", gpu = "GPU", memory = "Memory", speed = "Network", data = "Data"
     var isNetwork: Bool { self == .data || self == .speed }
 }
 
@@ -100,7 +100,7 @@ final class Model {
 
     init() {
         let reader = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/traffic-log")
-        fleet = Fleet(reader: reader)
+        fleet = Fleet(reader: reader, sharing: true)
         let inbox = inbox
         fleet.start(onList: { [weak self] list in
             Task { @MainActor in self?.show(list) }

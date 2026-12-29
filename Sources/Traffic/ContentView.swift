@@ -20,9 +20,8 @@ struct MachineView: View {
     let report: Report?
 
     var body: some View {
-        @Bindable var model = model
         NavigationSplitView {
-            AppList().navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 460)
+            AppList().navigationSplitViewColumnWidth(min: 320, ideal: 340, max: 460)
         } detail: {
             if let problem = report?.problem {
                 ContentUnavailableView(problem, systemImage: "wifi.slash")
@@ -36,13 +35,6 @@ struct MachineView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("All machines", systemImage: "chevron.backward") { model.open(nil) }
-            }
-            ToolbarItem {
-                Picker("Measure", selection: $model.measure) {
-                    ForEach(Measure.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .help("Data used is counted from when Traffic started watching")
             }
         }
     }
@@ -78,6 +70,15 @@ struct AppList: View {
                         }
                     }
             }
+        }
+        // Kept out of the toolbar, which hides it in a menu when the window is narrow.
+        .safeAreaInset(edge: .top) {
+            Picker("Measure", selection: $model.measure) {
+                ForEach(Measure.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .help("Network is what passes now. Data is everything since Traffic started watching.")
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .safeAreaInset(edge: .bottom) {
             if measure.isNetwork {
@@ -128,7 +129,7 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 columns { app in
                     HStack(spacing: 12) {
                         AppIcon(app: app, side: 40)
@@ -146,17 +147,18 @@ struct DetailView: View {
             }
             .padding(24)
         }
+        .background(Color.ground)
     }
 
     private func columns(@ViewBuilder _ content: @escaping (AppInfo) -> some View) -> some View {
-        HStack(alignment: .top, spacing: 36) {
+        HStack(alignment: .top, spacing: 18) {
             ForEach(apps) { content($0).frame(maxWidth: .infinity, alignment: .topLeading) }
         }
     }
 
     @ViewBuilder private var usage: some View {
         if apps.count == 1 {
-            HStack(alignment: .top, spacing: 28) {
+            HStack(alignment: .top, spacing: 18) {
                 cpu(apps[0])
                 if hasGPU { gpu(apps[0]) }
                 memoryUse(apps[0])
@@ -167,7 +169,9 @@ struct DetailView: View {
             columns(memoryUse)
         }
         if apps.contains(where: { ($0.usage?.processes.count ?? 0) > 1 }) {
-            columns { ProcessList(processes: $0.usage?.processes ?? []) }
+            columns { app in
+                if let processes = app.usage?.processes, !processes.isEmpty { ProcessList(processes: processes).raised() } else { Color.clear.frame(height: 0) }
+            }
         }
     }
 
@@ -213,10 +217,11 @@ struct DetailView: View {
                     HistoryChart(history: app.traffic?.history ?? [], peak: peak, hovered: $hovered)
                     Text("\(app.text(.data)) since Traffic started watching").foregroundStyle(.secondary)
                 }
+                .raised()
             }
             let totals = traffic.flatMap(\.kinds).reduce(into: [Kind: Int64]()) { $0[$1.kind, default: 0] += $1.bytes.total }
             ForEach(totals.keys.sorted { (totals[$0]!, $1.rawValue) > (totals[$1]!, $0.rawValue) }, id: \.self) { kind in
-                columns { KindSection(app: $0, kind: kind, explain: apps.count == 1) }
+                columns { KindSection(app: $0, kind: kind, explain: apps.count == 1).raised() }
             }
         }
     }
@@ -370,7 +375,12 @@ struct UsageChart: View {
             HStack {
                 Text(name).font(.headline)
                 Spacer()
-                Text(readout ?? now).monospacedDigit().lineLimit(1)
+                // A narrow card shows only the first part, such as 14.8 GB.
+                ViewThatFits(in: .horizontal) {
+                    Text(readout ?? now)
+                    Text((readout ?? now).components(separatedBy: readout == nil ? " of " : ",")[0])
+                }
+                .monospacedDigit().lineLimit(1)
             }
             VStack(spacing: 0) {
                 Divider()
@@ -380,6 +390,7 @@ struct UsageChart: View {
             .accessibilityElement()
             .accessibilityLabel("\(name) over the last five minutes, now \(now)")
         }
+        .raised()
     }
 
     private var readout: String? {

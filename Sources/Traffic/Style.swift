@@ -27,6 +27,39 @@ extension Color {
     }
 }
 
+extension Color {
+    static let ground = pair(0xf0f0f4, 0x0a0a0b)
+    static let card = pair(0xffffff, 0x171719)
+    static let cardUnderPointer = pair(0xf8f8fb, 0x1d1d20)
+    static let shade = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return dark ? NSColor(white: 0, alpha: 0.55) : NSColor(srgbRed: 0.06, green: 0.08, blue: 0.09, alpha: 0.13)
+    })
+    /// The edge of a card catches light at the top and falls into shade at the bottom.
+    static let lipTop = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.05)
+    })
+    static let lipBottom = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0, alpha: 0.17)
+    })
+}
+
+extension View {
+    /// Puts the view on a card that stands above the page.
+    func raised(_ fill: Color = .card) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return padding(18).frame(maxWidth: .infinity, alignment: .topLeading)
+            // The shadows belong to the plain shape, so new numbers on the card don't redraw them.
+            .background {
+                shape.fill(fill)
+                    .shadow(color: .shade, radius: 1, y: 1)
+                    .shadow(color: .shade, radius: 12, y: 8)
+            }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.lipTop, .lipBottom], startPoint: .top, endPoint: .bottom)).allowsHitTesting(false) }
+            .contentShape(shape)
+    }
+}
+
 func size(_ bytes: Int64) -> String {
     if bytes < 1000 { return "\(bytes) B" }
     var value = Double(bytes), unit = 0

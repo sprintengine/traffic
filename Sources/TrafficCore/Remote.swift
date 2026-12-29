@@ -87,10 +87,8 @@ public struct Machine: Identifiable, Hashable, Sendable {
             }
             return Machine(id: host, name: host, destination: host, system: String(decoding: kind, as: UTF8.self).contains("Darwin") ? .mac : .linux, online: true, usesAllSettings: true)
         }
-        let tools = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
-        guard let tool = tools.first(where: FileManager.default.isExecutableFile),
-              let status = output(tool, ["status", "--json"]) else { return others }
-        return parse(status, hosts: configuredHosts) + others
+        guard let tool = Tailscale.tool, let status = output(tool, ["status", "--json"]) else { return others }
+        return parse(status, hosts: configuredHosts()) + others
     }
 
     static func parse(_ status: Data, hosts: [String: String]) -> [Machine] {
@@ -108,13 +106,7 @@ public struct Machine: Identifiable, Hashable, Sendable {
     /// A copy of your SSH settings without the other files that they include. Those can be on
     /// an external drive, even through a link, and when an app's ssh opens a file there,
     /// macOS stops it and shows a permission pop-up.
-    static let sshSettings: String = {
-        let text = (try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8)) ?? ""
-        let path = NSTemporaryDirectory() + "traffic-ssh-settings"
-        try? Data(withoutIncludes(text).utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
-        chmod(path, 0o600)
-        return path
-    }()
+    static let sshSettings = NSTemporaryDirectory() + "traffic-ssh-settings"
 
     static func withoutIncludes(_ settings: String) -> String {
         settings.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
@@ -124,8 +116,13 @@ public struct Machine: Identifiable, Hashable, Sendable {
     }
 
     /// Your SSH settings, by the address that each host leads to. They can hold a user name or a key.
-    private static let configuredHosts: [String: String] = {
-        guard let text = try? String(contentsOfFile: sshSettings, encoding: .utf8) else { return [:] }
+    /// They are read again when the file changes.
+    private static func configuredHosts() -> [String: String] {
+        let text = withoutIncludes((try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8)) ?? "")
+        known.lock.lock(); defer { known.lock.unlock() }
+        if text == known.settings { return known.hosts }
+        try? Data(text.utf8).write(to: URL(fileURLWithPath: sshSettings), options: .atomic)
+        chmod(sshSettings, 0o600)
         var hosts: [String: String] = [:]
         for line in text.split(separator: "\n") {
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -138,10 +135,18 @@ public struct Machine: Identifiable, Hashable, Sendable {
                 }
             }
         }
+        known.settings = text
+        known.hosts = hosts
         return hosts
-    }()
+    }
 
-    private static func output(_ tool: String, _ arguments: [String]) -> Data? {
+    private final class Known: @unchecked Sendable {
+        let lock = NSLock()
+        var settings: String?, hosts: [String: String] = [:]
+    }
+    private static let known = Known()
+
+    static func output(_ tool: String, _ arguments: [String]) -> Data? {
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
@@ -155,16 +160,18 @@ public struct Machine: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Reads another machine over ssh. It copies a small reader there, which deletes itself once it runs.
+/// Reads another machine. A Mac that has Traffic open is read straight over Tailscale. Any other
+/// machine is read over ssh: a small reader is copied there, which deletes itself once it runs.
 final class RemoteMachine: @unchecked Sendable {
     enum Update: Sendable { case traffic(Snapshot), usage(UsageSnapshot), problem(String) }
 
-    private let machine: Machine
+    let machine: Machine
     private let reader: URL
     private let lock = NSLock()
     private var stopped = false
     private var process: Process?
-    private var input: FileHandle?
+    private var wire: Wire?
+    private var write: ((Data) -> Void)?
     private var includeLocal = false
 
     init(machine: Machine, reader: URL) { self.machine = machine; self.reader = reader }
@@ -181,14 +188,14 @@ final class RemoteMachine: @unchecked Sendable {
     }
 
     func stop() {
-        lock.withLock { stopped = true; process?.terminate() }
+        lock.withLock { stopped = true; process?.terminate(); wire?.end() }
     }
 
     func setIncludeLocal(_ on: Bool) {
         lock.withLock { includeLocal = on; tell() }
     }
 
-    private func tell() { try? input?.write(contentsOf: Data((includeLocal ? "1\n" : "0\n").utf8)) }
+    private func tell() { write?(Data((includeLocal ? "1\n" : "0\n").utf8)) }
 
     /// BatchMode makes ssh fail instead of asking for a password, so it can never show a prompt.
     private func ssh(_ command: String) -> (process: Process, errors: Pipe) {
@@ -214,6 +221,7 @@ final class RemoteMachine: @unchecked Sendable {
             // The script travels through the connection, so nothing is saved on the PC.
             return stream(ssh(WindowsReader.command), first: Data((WindowsReader.script + "\n#END\n").utf8), onUpdate)
         }
+        if machine.system == .mac, readShared(onUpdate) { return "The connection to \(machine.name) ended." }
         // First copy the reader.
         let upload = ssh(#"/bin/sh -c 'd=$(mktemp -d "${TMPDIR:-/tmp}/traffic-reader.XXXXXX") && cat > "$d/traffic-reader" && chmod 700 "$d/traffic-reader" && echo "$d/traffic-reader"'"#)
         let answer = Pipe()
@@ -234,10 +242,20 @@ final class RemoteMachine: @unchecked Sendable {
         let path = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let uploadErrors = String(decoding: upload.errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         upload.process.waitUntilExit()
-        guard upload.process.terminationStatus == 0, path.hasPrefix("/"), !path.contains("'") else { return RemoteMachine.explain(uploadErrors, name: machine.name) }
+        guard upload.process.terminationStatus == 0, path.hasPrefix("/"), !path.contains("'") else { return RemoteMachine.explain(uploadErrors, name: machine.name, isMac: machine.system == .mac) }
 
         // Then run it.
         return stream(ssh(machine.system == .linux ? "exec python3 '\(path)'" : "exec '\(path)' --stream --temporary"), first: nil, onUpdate)
+    }
+
+    /// Reads a Mac that has Traffic open, until the connection ends. Returns false when it isn't open there.
+    private func readShared(_ onUpdate: (Update) -> Void) -> Bool {
+        guard !machine.usesAllSettings, let wire = Wire.connect(to: machine.id, port: Share.port, seconds: 3) else { return false }
+        // It sends news every 2 seconds, so silence means that it has gone.
+        wire.setLimit(seconds: 10)
+        lock.withLock { self.wire = wire; if stopped { wire.end() } }
+        defer { lock.withLock { self.wire = nil } }
+        return follow(read: { wire.read() }, write: { wire.write($0) }, onUpdate)
     }
 
     /// Reads what a reader sends until the connection ends, and says why it ended.
@@ -249,14 +267,22 @@ final class RemoteMachine: @unchecked Sendable {
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         guard launch(run.process) else { return "ssh couldn't be started." }
         if let first { try? input.fileHandleForWriting.write(contentsOf: first) }
-        lock.withLock { self.input = input.fileHandleForWriting; tell() }
-        defer { lock.withLock { self.input = nil } }
+        _ = follow(read: { output.fileHandleForReading.availableData }, write: { try? input.fileHandleForWriting.write(contentsOf: $0) }, onUpdate)
+        let errors = String(decoding: run.errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        run.process.waitUntilExit()
+        return RemoteMachine.explain(errors, name: machine.name, isMac: machine.system == .mac)
+    }
+
+    /// Passes on news until there is no more. Returns whether there was any.
+    private func follow(read: () -> Data, write: @escaping (Data) -> Void, _ onUpdate: (Update) -> Void) -> Bool {
+        lock.withLock { self.write = write; tell() }
+        defer { lock.withLock { self.write = nil } }
 
         let decoder = JSONDecoder(), counters = CounterReader()
         var traffic = HistoryKeeper(limit: Engine.historyCount, empty: Bytes())
         var usage = HistoryKeeper(limit: UsageEngine.historyCount, empty: Load())
-        var pending = Data(), told = Date()
-        while case let data = output.fileHandleForReading.availableData, !data.isEmpty {
+        var pending = Data(), told = Date(), heard = false
+        while case let data = read(), !data.isEmpty {
             // Shows the reader that someone is still listening.
             if Date().timeIntervalSince(told) >= 10 { told = Date(); lock.withLock { tell() } }
             autoreleasepool {
@@ -269,6 +295,7 @@ final class RemoteMachine: @unchecked Sendable {
                             if let u = frame.usage { onUpdate(.usage(u)) }
                         }
                     } else if let frame = try? decoder.decode(Frame.self, from: line) {
+                        heard = true
                         if let t = frame.traffic { onUpdate(.traffic(t.restored(&traffic))) }
                         if let u = frame.usage { onUpdate(.usage(u.restored(&usage))) }
                     }
@@ -276,12 +303,13 @@ final class RemoteMachine: @unchecked Sendable {
                 }
             }
         }
-        let errors = String(decoding: run.errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        run.process.waitUntilExit()
-        return RemoteMachine.explain(errors, name: machine.name)
+        return heard
     }
 
-    static func explain(_ error: String, name: String) -> String {
+    static func explain(_ error: String, name: String, isMac: Bool = false) -> String {
+        if isMac, ["Permission denied", "Host key verification failed", "host key is known", "refused"].contains(where: error.contains) {
+            return "Open Traffic on \(name) to see it here. If it isn't on your own Tailscale account, set up an SSH login that works without a password."
+        }
         if error.contains("Permission denied") { return "\(name) didn't accept your SSH key. Set up a login that works without a password, and Traffic will connect." }
         if error.contains("Host key verification failed") || error.contains("host key is known") {
             return "This Mac doesn't trust \(name) yet. Connect to it once with ssh in Terminal, and Traffic will connect after that."
