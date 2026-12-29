@@ -1,0 +1,37 @@
+# Traffic
+
+A Mac app that shows how all your computers are doing: CPU, GPU, memory, disks and network. Open a machine to see each app on it, what the app's traffic is for, and which of its windows or helpers are busy. Helpers and terminal commands count under the app that started them.
+
+To compare two apps, click one and Command-click the other. To compare apps on two machines, pick one, open the other machine, and right-click the second. Both are drawn to the same scale.
+
+It needs no admin rights and never reads the contents of your traffic. The byte counts come from the system's own counters. To name the far end of a connection, it asks your DNS server which name belongs to the address.
+
+## Other machines
+
+Traffic finds your Macs, Linux machines and Windows PCs on your Tailscale network and reads them over SSH, so each one needs an SSH login that works without a password. It copies a small reader to the machine, which deletes itself as soon as it runs and stops when the connection closes. Linux machines need `python3`. On a Windows PC nothing is copied: PowerShell runs the reader from memory, and it stops within about 30 seconds if the connection is cut.
+
+The app ignores `Include` lines in your SSH settings. The included files can be on an external drive, and opening one there makes macOS show a permission pop-up.
+
+## Build
+
+    ./make-app.sh            # makes dist/Traffic.app
+    swift test
+
+## The command line
+
+`Traffic.app/Contents/MacOS/traffic-log` works without opening the app:
+
+    traffic-log fleet              # the state of every machine, as one line of JSON
+    traffic-log fleet --every 5    # a new line every 5 seconds, until it is stopped
+    traffic-log                    # every process on this Mac
+
+`traffic-log --help` lists the options.
+
+## Limits
+
+- Encrypted connections can't be told apart for certain. A web connection that stays open and keeps passing data is listed as live, which covers WebSockets and streamed replies.
+- macOS counts CPU for each process, not for each window. Browser-style apps use a process for most windows and tabs, so those can be told apart, but not by name. Their GPU use can't be split.
+- On Linux without admin rights, only TCP connections of your own programs belong to an app. The machine's total covers everything.
+- On Windows, traffic for each app needs an SSH login with admin rights, and covers TCP only. The machine's total covers everything.
+- Totals start when you open the app.
+- Packet headers aren't counted, so a network card's own count is a few percent higher.
