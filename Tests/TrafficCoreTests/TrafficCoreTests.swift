@@ -227,4 +227,55 @@ final class TrafficCoreTests: XCTestCase {
         XCTAssertEqual(Owners.group(path: "/usr/libexec/sshd-session", name: "x").app, "SSH into this Mac")
         XCTAssertEqual(Owners.group(path: "/System/Applications/Mail.app/Contents/MacOS/Mail", name: "x").app, "Mail")
     }
+
+    func testMeasuresFoldersAndCountsAFileWithTwoNamesOnce() throws {
+        let root = NSTemporaryDirectory() + "traffic-disk-\(UUID().uuidString)", files = FileManager.default
+        defer { try? files.removeItem(atPath: root) }
+        try files.createDirectory(atPath: root + "/big/deep", withIntermediateDirectories: true)
+        try files.createDirectory(atPath: root + "/small", withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 400_000).write(to: URL(fileURLWithPath: root + "/big/deep/film"))
+        try files.linkItem(atPath: root + "/big/deep/film", toPath: root + "/big/deep/same film")
+        try Data(repeating: 1, count: 200_000).write(to: URL(fileURLWithPath: root + "/picture"))
+        try Data(repeating: 1, count: 4096).write(to: URL(fileURLWithPath: root + "/small/note"))
+        try files.createSymbolicLink(atPath: root + "/loop", withDestinationPath: root)
+        let scan = DiskScan(root: root, least: 100_000)
+        scan.start()
+        scan.wait()
+        let page = scan.page(drive: "", path: [])
+        XCTAssertEqual(page.items.map(\.name), ["big", "picture"])
+        XCTAssertEqual(page.items.map(\.isFolder), [true, false])
+        XCTAssertTrue((400_000..<450_000).contains(page.items[0].bytes))
+        XCTAssertEqual(page.smaller, 4096)
+        XCTAssertEqual(page.bytes, page.items.reduce(page.smaller) { $0 + $1.bytes })
+        XCTAssertEqual(page.measured, 8)
+        XCTAssertNotNil(page.finished)
+        XCTAssertEqual(scan.page(drive: "", path: ["big", "deep"]).items.count, 1)
+        XCTAssertEqual(scan.page(drive: "", path: ["gone"]).items.count, 0)
+    }
+
+    func testAStoppedMeasurementLetsGoOfItsFolders() throws {
+        let root = NSTemporaryDirectory() + "traffic-disk-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: root + "/a/b", withIntermediateDirectories: true)
+        let scan = DiskScan(root: root, least: 0)
+        scan.start()
+        scan.wait()
+        XCTAssertEqual(scan.page(drive: "", path: []).items.map(\.name), ["a"])
+        scan.stop()
+        XCTAssertEqual(scan.page(drive: "", path: []).items.count, 0)
+    }
+
+    func testAsksAboutADiskOverTheConnection() throws {
+        guard case .disk(let request)? = Question(#"{"drive":"Disk","path":["Users"],"again":false}"#) else { return XCTFail() }
+        XCTAssertEqual(request, DiskRequest(drive: "Disk", path: ["Users"]))
+        if case .includeLocal(true)? = Question("1") {} else { XCTFail() }
+        XCTAssertNil(Question("hello"))
+        // Only the drives that are listed can be measured.
+        XCTAssertNil(DiskWatch().page(DiskRequest(drive: "../etc")))
+    }
+
+    func testReadsNewsFromACopyThatCannotMeasureDisks() throws {
+        let old = #"{"system":"macOS 26.2","uptime":1,"swapUsed":0,"disks":[],"lowOnMemory":false,"hot":false}"#
+        XCTAssertNil(try JSONDecoder().decode(Health.self, from: Data(old.utf8)).measuresDisks)
+    }
 }

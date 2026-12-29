@@ -9,6 +9,7 @@ public enum ProcessLog {
     traffic-log fleet                           print the state of all your machines as JSON
         --every 5                               keep going, with one line of JSON every 5 seconds
         --host NAME                             also read this SSH host; can be given more than once
+    traffic-log disk FOLDER                     print the largest things in a folder or drive as JSON
 
     In the fleet's output, percentages are shares of the whole machine, from 0 to 100.
     A machine's status is ok, connecting, problem or offline.
@@ -54,6 +55,10 @@ public enum ProcessLog {
         var every: Double?, file: String?, cap = 500.0, rest = arguments[...]
         func fail(_ text: String) -> Never { FileHandle.standardError.write(Data((text + "\n").utf8)); exit(2) }
         if arguments.first == "fleet" { FleetCommand.main(Array(arguments.dropFirst())) }
+        if arguments.first == "disk" {
+            guard arguments.count == 2, !arguments[1].hasPrefix("-") else { fail(help) }
+            return DiskCommand.main(arguments[1])
+        }
         // Used by the app to read another Mac.
         if arguments.first == "--stream" { Reader.main(temporary: arguments.contains("--temporary")) }
         while let option = rest.popFirst() {

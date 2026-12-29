@@ -21,12 +21,14 @@ struct MachineView: View {
 
     var body: some View {
         NavigationSplitView {
-            AppList().navigationSplitViewColumnWidth(min: 320, ideal: 340, max: 460)
+            Sidebar().navigationSplitViewColumnWidth(min: 320, ideal: 340, max: 460)
         } detail: {
             if let problem = report?.problem {
                 ContentUnavailableView(problem, systemImage: "wifi.slash")
             } else if report?.usage == nil {
                 ProgressView()
+            } else if model.measure == .disk {
+                DiskView(machine: machine)
             } else {
                 let apps = model.selected
                 DetailView(apps: apps, networkFirst: model.measure.isNetwork).id(apps.map(\.id))
@@ -37,6 +39,26 @@ struct MachineView: View {
                 Button("All machines", systemImage: "chevron.backward") { model.open(nil) }
             }
         }
+    }
+}
+
+/// What is on the machine, below the switch that says what it is measured by.
+struct Sidebar: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let hasDrives = !model.drives.isEmpty
+        Group { if model.measure == .disk { DriveList() } else { AppList() } }
+            // Kept out of the toolbar, which hides it in a menu when the window is narrow.
+            .safeAreaInset(edge: .top) {
+                Picker("Measure", selection: $model.measure) {
+                    ForEach(Measure.allCases.filter { $0 != .disk || hasDrives }, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .help("Network is what passes now. Data is everything since Traffic started watching.")
+                .padding(.horizontal, 12).padding(.vertical, 8)
+            }
     }
 }
 
@@ -70,15 +92,6 @@ struct AppList: View {
                         }
                     }
             }
-        }
-        // Kept out of the toolbar, which hides it in a menu when the window is narrow.
-        .safeAreaInset(edge: .top) {
-            Picker("Measure", selection: $model.measure) {
-                ForEach(Measure.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            .help("Network is what passes now. Data is everything since Traffic started watching.")
-            .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .safeAreaInset(edge: .bottom) {
             if measure.isNetwork {

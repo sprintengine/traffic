@@ -4,6 +4,18 @@ import Foundation
 struct Frame: Codable {
     var traffic: Snapshot?
     var usage: UsageSnapshot?
+    var disk: DiskPage?
+}
+
+/// What one copy of Traffic can ask another, one on each line.
+enum Question {
+    case includeLocal(Bool), disk(DiskRequest)
+
+    init?(_ line: String) {
+        if line == "0" || line == "1" { self = .includeLocal(line == "1"); return }
+        guard let request = try? JSONDecoder().decode(DiskRequest.self, from: Data(line.utf8)) else { return nil }
+        self = .disk(request)
+    }
 }
 
 /// Puts the newest values back together into histories.
@@ -31,7 +43,7 @@ struct HistoryKeeper<Value> {
 enum Reader {
     static func main(temporary: Bool) -> Never {
         if temporary { removeSelf() }
-        let engine = Engine(), usage = UsageEngine()
+        let engine = Engine(), usage = UsageEngine(), disks = DiskWatch(overSSH: true)
         let local = Flag(), output = NSLock(), encoder = JSONEncoder()
         @Sendable func send(_ frame: Frame) {
             output.lock(); defer { output.unlock() }
@@ -39,8 +51,17 @@ enum Reader {
             do { try FileHandle.standardOutput.write(contentsOf: line + [10]) } catch { engine.stop(); exit(0) }
         }
         engine.start(includeLocal: { local.value }) { send(Frame(traffic: $0.newest)) }
-        usage.start { send(Frame(usage: $0.newest)) }
-        while let line = readLine() { local.value = line == "1" }
+        usage.start {
+            disks.keep($0.health?.disks ?? [])
+            send(Frame(usage: $0.newest))
+        }
+        while let line = readLine() {
+            switch Question(line) {
+            case .includeLocal(let on): local.value = on
+            case .disk(let request): if let page = disks.page(request) { send(Frame(disk: page)) }
+            case nil: break
+            }
+        }
         engine.stop()
         exit(0)
     }
@@ -163,7 +184,7 @@ public struct Machine: Identifiable, Hashable, Sendable {
 /// Reads another machine. A Mac that has Traffic open is read straight over Tailscale. Any other
 /// machine is read over ssh: a small reader is copied there, which deletes itself once it runs.
 final class RemoteMachine: @unchecked Sendable {
-    enum Update: Sendable { case traffic(Snapshot), usage(UsageSnapshot), problem(String) }
+    enum Update: Sendable { case traffic(Snapshot), usage(UsageSnapshot), disk(DiskPage), problem(String) }
 
     let machine: Machine
     private let reader: URL
@@ -193,6 +214,11 @@ final class RemoteMachine: @unchecked Sendable {
 
     func setIncludeLocal(_ on: Bool) {
         lock.withLock { includeLocal = on; tell() }
+    }
+
+    func ask(_ request: DiskRequest) {
+        guard let line = try? JSONEncoder().encode(request) else { return }
+        lock.withLock { write?(line + [10]) }
     }
 
     private func tell() { write?(Data((includeLocal ? "1\n" : "0\n").utf8)) }
@@ -298,6 +324,7 @@ final class RemoteMachine: @unchecked Sendable {
                         heard = true
                         if let t = frame.traffic { onUpdate(.traffic(t.restored(&traffic))) }
                         if let u = frame.usage { onUpdate(.usage(u.restored(&usage))) }
+                        if let d = frame.disk { onUpdate(.disk(d)) }
                     }
                     pending = Data(pending[(end + 1)...])
                 }

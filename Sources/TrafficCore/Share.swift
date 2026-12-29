@@ -113,8 +113,9 @@ final class Share: @unchecked Sendable {
     private var input: FileHandle?
     private var stopped = false
     private let isAllowed: @Sendable (String) -> Bool
+    private let disks: DiskWatch
 
-    init(isAllowed: @escaping @Sendable (String) -> Bool = { Tailscale.isMine($0) }) { self.isAllowed = isAllowed }
+    init(disks: DiskWatch = DiskWatch(), isAllowed: @escaping @Sendable (String) -> Bool = { Tailscale.isMine($0) }) { self.disks = disks; self.isAllowed = isAllowed }
 
     func start() {
         guard let port = listen() else { return }
@@ -183,7 +184,13 @@ final class Share: @unchecked Sendable {
         wire.setLimit(seconds: 30)
         let client = Client(wire), id = ObjectIdentifier(client)
         lock.withLock { clients[id] = client }
-        while let line = wire.readLine(most: 8) { client.includeLocal.value = line == "1" }
+        while let line = wire.readLine(most: 16384) {
+            switch Question(line) {
+            case .includeLocal(let on): client.includeLocal.value = on
+            case .disk(let request): if let page = disks.page(request) { send(Frame(disk: page), to: [client]) }
+            case nil: break
+            }
+        }
         wire.end()
         lock.withLock { clients[id] = nil }
     }
@@ -196,6 +203,10 @@ final class Share: @unchecked Sendable {
     /// Sends news to everyone who is looking, or only to those who chose this way to count traffic.
     func send(_ frame: Frame, includeLocal: Bool? = nil) {
         let wanting = lock.withLock { clients.values.filter { includeLocal == nil || $0.includeLocal.value == includeLocal } }
+        send(frame, to: wanting)
+    }
+
+    private func send(_ frame: Frame, to wanting: [Client]) {
         guard !wanting.isEmpty, let line = try? JSONEncoder().encode(frame) else { return }
         for client in wanting {
             // A slow connection misses a reading, so that they don't pile up here.
