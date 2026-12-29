@@ -100,7 +100,7 @@ final class Model {
 
     init() {
         let reader = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/traffic-log")
-        fleet = Fleet(reader: reader)
+        fleet = Fleet(reader: reader, sharing: true)
         let inbox = inbox
         fleet.start(onList: { [weak self] list in
             Task { @MainActor in self?.show(list) }

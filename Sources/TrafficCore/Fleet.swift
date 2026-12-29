@@ -39,18 +39,33 @@ public final class Fleet: @unchecked Sendable {
     private var reports: [String: Report] = [:]
     private var remotes: [String: RemoteMachine] = [:]
     private let engine = Engine(), usage = UsageEngine()
+    private let share: Share?
 
     /// `reader` is the `traffic-log` program, which is copied to other Macs.
     /// `extra` names more SSH hosts to watch, beside the tailnet.
-    public init(reader: URL, extra: [String] = []) { self.reader = reader; self.extra = extra }
+    /// `sharing` lets your other machines read this one over Tailscale.
+    public init(reader: URL, extra: [String] = [], sharing: Bool = false) {
+        self.reader = reader; self.extra = extra; share = sharing ? Share() : nil
+    }
 
     /// `onList` gets every known machine whenever the list changes, and `onReport` gets the news from one of them.
     public func start(onList: @escaping @Sendable ([Machine]) -> Void, onReport: @escaping @Sendable (Report) -> Void) {
         let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "This Mac"
         let this = Machine(id: Fleet.here, name: name, destination: "", system: .mac, online: true)
         reports[this.id] = Report(machine: this)
-        engine.start(includeLocal: { [includeLocal] in includeLocal.value }) { [weak self] s in self?.update(this.id, onReport) { $0.traffic = s } }
-        usage.start { [weak self] s in self?.update(this.id, onReport) { $0.usage = s } }
+        engine.start(includeLocal: { [includeLocal] in includeLocal.value }) { [weak self] s in
+            guard let self else { return }
+            update(this.id, onReport) { $0.traffic = s }
+            for on in [false, true] where share?.isWanted(includeLocal: on) == true {
+                share?.send(Frame(traffic: engine.snapshot(includeLocal: on).newest), includeLocal: on)
+            }
+        }
+        usage.start { [weak self] s in
+            guard let self else { return }
+            update(this.id, onReport) { $0.usage = s }
+            if share?.isWanted() == true { share?.send(Frame(usage: s.newest)) }
+        }
+        share?.start()
         Thread.detachNewThread { [weak self] in
             var last: [Machine] = []
             while let self {
@@ -65,7 +80,8 @@ public final class Fleet: @unchecked Sendable {
     private func connect(_ machines: [Machine], _ onReport: @escaping @Sendable (Report) -> Void) {
         lock.lock(); defer { lock.unlock() }
         let online = machines.filter { $0.online && $0.id != Fleet.here }
-        for (id, remote) in remotes where !online.contains(where: { $0.id == id }) {
+        // One whose SSH settings changed starts again with the new ones.
+        for (id, remote) in remotes where !online.contains(remote.machine) {
             remote.stop()
             remotes[id] = nil
             reports[id] = nil
@@ -103,6 +119,7 @@ public final class Fleet: @unchecked Sendable {
 
     public func stop() {
         engine.stop()
+        share?.stop()
         lock.withLock { remotes.values.forEach { $0.stop() } }
     }
 }

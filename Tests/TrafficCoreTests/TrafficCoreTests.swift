@@ -158,6 +158,37 @@ final class TrafficCoreTests: XCTestCase {
         XCTAssertEqual(found.map(\.online), [true, false, true])
     }
 
+    func testSharesOnlyWithTheSameAccount() {
+        let status: [String: Any] = ["Self": ["UserID": 7]]
+        XCTAssertTrue(Tailscale.sameOwner(status: status, who: ["Node": ["User": 7]]))
+        XCTAssertFalse(Tailscale.sameOwner(status: status, who: ["Node": ["User": 8]]))
+        XCTAssertFalse(Tailscale.sameOwner(status: status, who: ["Node": ["User": 7, "Tags": ["tag:server"]]]))
+        XCTAssertFalse(Tailscale.sameOwner(status: [:], who: ["Node": [:]]))
+        XCTAssertEqual(Share.caller("PROXY TCP4 100.64.0.9 100.64.0.1 56081 47800\r"), "100.64.0.9")
+        XCTAssertNil(Share.caller("1"))
+    }
+
+    func testAnswersAnAllowedMachineAndHangsUpOnOthers() throws {
+        let share = Share { $0 == "100.64.0.9" }
+        let port = try XCTUnwrap(share.listen())
+        let stranger = try XCTUnwrap(Wire.connect(to: "127.0.0.1", port: port, seconds: 2))
+        stranger.setLimit(seconds: 3)
+        stranger.write(Data("PROXY TCP4 100.64.0.8 100.64.0.1 5 6\r\n0\n".utf8))
+        XCTAssertNil(stranger.readLine(most: 1000))
+        XCTAssertFalse(share.isWanted())
+
+        let mine = try XCTUnwrap(Wire.connect(to: "127.0.0.1", port: port, seconds: 2))
+        mine.setLimit(seconds: 3)
+        mine.write(Data("PROXY TCP4 100.64.0.9 100.64.0.1 5 6\r\n1\n".utf8))
+        for _ in 0..<100 where !share.isWanted(includeLocal: true) { Thread.sleep(forTimeInterval: 0.02) }
+        XCTAssertTrue(share.isWanted(includeLocal: true))
+        XCTAssertFalse(share.isWanted(includeLocal: false))
+        share.send(Frame(traffic: engine().snapshot(includeLocal: true)), includeLocal: true)
+        let line = try XCTUnwrap(mine.readLine(most: 100_000))
+        XCTAssertNotNil(try JSONDecoder().decode(Frame.self, from: Data(line.utf8)).traffic)
+        share.stop()
+    }
+
     func testLeavesOutIncludedSSHSettings() {
         let text = "Include /Volumes/Work Drive/config\n  include = /Volumes/a\nInclude ~/.ssh/more\nHost a\n  HostName Volumes"
         XCTAssertEqual(Machine.withoutIncludes(text), "Host a\n  HostName Volumes")

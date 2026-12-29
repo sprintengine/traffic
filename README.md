@@ -8,7 +8,9 @@ It needs no admin rights and never reads the contents of your traffic. The byte 
 
 ## Other machines
 
-Traffic finds your Macs, Linux machines and Windows PCs on your Tailscale network and reads them over SSH, so each one needs an SSH login that works without a password. It copies a small reader to the machine, which deletes itself as soon as it runs and stops when the connection closes. Linux machines need `python3`. On a Windows PC nothing is copied: PowerShell runs the reader from memory, and it stops within about 30 seconds if the connection is cut.
+Open Traffic on two Macs that are on your Tailscale network, and each one shows the other. There is nothing to set up. While the app is open, it answers on port 47800 of your Tailscale network, but only to machines that are signed in to your own Tailscale account. Machines that someone shared with you, tagged servers and the public internet get no answer. What it sends is what you see in the app, which includes the names of your apps and of the sites that they talk to.
+
+Linux machines, Windows PCs and Macs where Traffic isn't open are read over SSH instead, so each of those needs an SSH login that works without a password. Traffic copies a small reader to the machine, which deletes itself as soon as it runs and stops when the connection closes. Linux machines need `python3`. On a Windows PC nothing is copied: PowerShell runs the reader from memory, and it stops within about 30 seconds if the connection is cut.
 
 The app ignores `Include` lines in your SSH settings. The included files can be on an external drive, and opening one there makes macOS show a permission pop-up.
 
@@ -30,7 +32,7 @@ The app ignores `Include` lines in your SSH settings. The included files can be 
 ## Limits
 
 - Encrypted connections can't be told apart for certain. A web connection that stays open and keeps passing data is listed as live, which covers WebSockets and streamed replies.
-- macOS counts CPU for each process, not for each window. Browser-style apps use a process for most windows and tabs, so those can be told apart, but not by name. Their GPU use can't be split.
+- macOS counts CPU for each process, not for each window. Browser-style apps use a process for most windows and tabs, so those can be told apart, but not by name, because the browser doesn't tell other apps which page belongs to which process. The browser's own task manager lists both, and Traffic shows the process number to look for. Their GPU use can't be split.
 - On Linux without admin rights, only TCP connections of your own programs belong to an app. The machine's total covers everything.
 - On Windows, traffic for each app needs an SSH login with admin rights, and covers TCP only. The machine's total covers everything.
 - Totals start when you open the app.
