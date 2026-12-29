@@ -96,6 +96,8 @@ public struct Machine: Identifiable, Hashable, Sendable {
     public let destination: String
     public let system: System
     public let online: Bool
+    /// Its address on the tailnet. Tailscale makes sure that only this machine can answer there.
+    var address: String?
     /// For a host that was asked for by name, which may only be known from an included file.
     var usesAllSettings = false
 
@@ -118,9 +120,11 @@ public struct Machine: Identifiable, Hashable, Sendable {
         return peers.values.compactMap { peer in
             guard let system = System(rawValue: peer["OS"] as? String ?? ""), let dns = peer["DNSName"] as? String, !dns.isEmpty else { return nil }
             let id = dns.hasSuffix(".") ? String(dns.dropLast()) : dns
-            let addresses = [id] + (peer["TailscaleIPs"] as? [String] ?? [])
+            let numbers = peer["TailscaleIPs"] as? [String] ?? []
+            // SSH settings can also use the short name, which is the part before the first dot.
+            let addresses = [id] + numbers + id.split(separator: ".").prefix(1).map(String.init)
             return Machine(id: id, name: peer["HostName"] as? String ?? id, destination: addresses.lazy.compactMap { hosts[$0] }.first ?? id,
-                           system: system, online: peer["Online"] as? Bool == true)
+                           system: system, online: peer["Online"] as? Bool == true, address: numbers.first)
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
     }
 
@@ -227,8 +231,11 @@ final class RemoteMachine: @unchecked Sendable {
     private func ssh(_ command: String) -> (process: Process, errors: Pipe) {
         let process = Process(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        let options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=3", "Compression=yes",
-                       "RemoteCommand=none", "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "LogLevel=ERROR"]
+        var options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=3", "Compression=yes",
+                       "RemoteCommand=none", "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "LogLevel=ERROR"]
+        // Tailscale has already checked which machine this is, so its key can be accepted the first time.
+        // A key that has changed is still refused.
+        if let address = machine.address { options += ["HostName=\(address)", "StrictHostKeyChecking=accept-new"] }
         process.arguments = (machine.usesAllSettings ? [] : ["-F", Machine.sshSettings]) + ["-T"] + options.flatMap { ["-o", $0] } + ["--", machine.destination, command]
         process.standardError = errors
         return (process, errors)
@@ -268,7 +275,7 @@ final class RemoteMachine: @unchecked Sendable {
         let path = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let uploadErrors = String(decoding: upload.errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         upload.process.waitUntilExit()
-        guard upload.process.terminationStatus == 0, path.hasPrefix("/"), !path.contains("'") else { return RemoteMachine.explain(uploadErrors, name: machine.name, isMac: machine.system == .mac) }
+        guard upload.process.terminationStatus == 0, path.hasPrefix("/"), !path.contains("'") else { return RemoteMachine.explain(uploadErrors, name: machine.name, isMac: machine.system == .mac, address: machine.address) }
 
         // Then run it.
         return stream(ssh(machine.system == .linux ? "exec python3 '\(path)'" : "exec '\(path)' --stream --temporary"), first: nil, onUpdate)
@@ -296,7 +303,7 @@ final class RemoteMachine: @unchecked Sendable {
         _ = follow(read: { output.fileHandleForReading.availableData }, write: { try? input.fileHandleForWriting.write(contentsOf: $0) }, onUpdate)
         let errors = String(decoding: run.errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         run.process.waitUntilExit()
-        return RemoteMachine.explain(errors, name: machine.name, isMac: machine.system == .mac)
+        return RemoteMachine.explain(errors, name: machine.name, isMac: machine.system == .mac, address: machine.address)
     }
 
     /// Passes on news until there is no more. Returns whether there was any.
@@ -333,12 +340,15 @@ final class RemoteMachine: @unchecked Sendable {
         return heard
     }
 
-    static func explain(_ error: String, name: String, isMac: Bool = false) -> String {
+    static func explain(_ error: String, name: String, isMac: Bool = false, address: String? = nil) -> String {
         if isMac, ["Permission denied", "Host key verification failed", "host key is known", "refused"].contains(where: error.contains) {
             return "Open Traffic on \(name) to see it here. If it isn't on your own Tailscale account, set up an SSH login that works without a password."
         }
         if error.contains("Permission denied") { return "\(name) didn't accept your SSH key. Set up a login that works without a password, and Traffic will connect." }
         if error.contains("Host key verification failed") || error.contains("host key is known") {
+            if let address {
+                return "The SSH key of \(name) has changed, which happens when SSH is installed again. If you expected that, run this in Terminal: ssh-keygen -R \(address)"
+            }
             return "This Mac doesn't trust \(name) yet. Connect to it once with ssh in Terminal, and Traffic will connect after that."
         }
         if error.contains("refused") { return "\(name) isn't accepting SSH. Turn on Remote Login in its Sharing settings." }

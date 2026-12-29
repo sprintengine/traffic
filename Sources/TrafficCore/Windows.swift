@@ -1,8 +1,14 @@
+import Foundation
+
 /// What runs on a Windows PC. It asks Windows directly, because the usual PowerShell
 /// commands for the same facts cost many times as much.
 enum WindowsReader {
-    /// Reads the script from the connection up to its last line, then runs it.
-    static let command = "powershell -NoProfile -NonInteractive -Command \"$s=@(); while(($l=[Console]::In.ReadLine()) -ne '#END'){$s+=$l}; & ([scriptblock]::Create($s -join [char]10))\""
+    /// Reads the script from the connection up to its last line, then runs it. It is encoded because
+    /// the login can open any shell, even Linux on the same PC, and each one treats quotes and $ differently.
+    static let command: String = {
+        let start = "$s=@(); while(($l=[Console]::In.ReadLine()) -ne '#END'){$s+=$l}; & ([scriptblock]::Create($s -join [char]10))"
+        return "powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + start.data(using: .utf16LittleEndian)!.base64EncodedString()
+    }()
 
     static let script = #"""
     $ErrorActionPreference = 'Stop'

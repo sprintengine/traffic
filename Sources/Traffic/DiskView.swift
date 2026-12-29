@@ -176,15 +176,10 @@ private struct NeedsAccess: View {
     var body: some View {
         VStack(spacing: 18) {
             if machine.id == Fleet.here {
-                let app = Bundle.main.bundleURL
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 96, height: 96)
-                    .onDrag { NSItemProvider(object: app as NSURL) }
-                    .accessibilityLabel("Traffic")
-                Text("Drag Traffic into Full Disk Access").font(.title2.weight(.semibold))
+                AppToDrag(size: 96)
+                Text("Give Traffic Full Disk Access").font(.title2.weight(.semibold))
                 Text("Then Traffic can show what is on your drives. macOS asks to reopen it first.").foregroundStyle(.secondary)
-                Button("Open Full Disk Access") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                }
+                Button("Open Full Disk Access") { AccessPanel.shared.open() }
             } else {
                 Image(systemName: "externaldrive").font(.system(size: 48)).foregroundStyle(.secondary)
                 Text(overSSH ? "Open Traffic on \(machine.name) to see what is on its drives" : "Traffic needs Full Disk Access on \(machine.name)")

@@ -156,6 +156,9 @@ final class TrafficCoreTests: XCTestCase {
         XCTAssertEqual(found.map(\.name), ["Laptop", "Old", "PC"])
         XCTAssertEqual(found.map(\.destination), ["laptop.tail1234.ts.net", "old.tail1234.ts.net", "my-pc"])
         XCTAssertEqual(found.map(\.online), [true, false, true])
+        XCTAssertEqual(found.map(\.address), [nil, nil, "100.64.0.9"])
+        // SSH settings that use the short name.
+        XCTAssertEqual(Machine.parse(Data(status.utf8), hosts: ["pc": "my-pc"]).last?.destination, "my-pc")
     }
 
     func testSharesOnlyWithTheSameAccount() {
