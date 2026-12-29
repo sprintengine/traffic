@@ -2,7 +2,15 @@
 
 A Mac app that shows how all your computers are doing: CPU, GPU, memory, disks and network. Open a machine to see each app on it, what the app's traffic is for, and which of its windows or helpers are busy. Helpers and terminal commands count under the app that started them.
 
+![Four computers, each with its CPU, GPU, memory, disks and network](docs/fleet.png)
+
+![One Mac, with its apps on the left and charts of what it uses on the right](docs/machine.png)
+
 To compare two apps, click one and Command-click the other. To compare apps on two machines, pick one, open the other machine, and right-click the second. Both are drawn to the same scale.
+
+![Two apps side by side](docs/compare.png)
+
+The computers in these pictures are made up.
 
 It needs no admin rights and never reads the contents of your traffic. The byte counts come from the system's own counters. To name the far end of a connection, it asks your DNS server which name belongs to the address.
 
