@@ -69,7 +69,8 @@ public final class Fleet: @unchecked Sendable {
         Thread.detachNewThread { [weak self] in
             var last: [Machine] = []
             while let self {
-                let machines = [this] + Machine.find(extra: extra)
+                // This thread never ends, so without a pool the pipes to other programs would stay open.
+                let machines = autoreleasepool { [this] + Machine.find(extra: self.extra) }
                 connect(machines, onReport)
                 if machines != last { onList(machines); last = machines }
                 Thread.sleep(forTimeInterval: 30)
