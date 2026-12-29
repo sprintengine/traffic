@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds Traffic.app. Pass a folder to put it in; the default is dist.
+# Set SIGN to a certificate, so that macOS keeps the app's permissions from one build to the next.
 # Set SCRATCH to keep the intermediate build files somewhere else.
 set -e
 cd "$(dirname "$0")"
@@ -24,6 +25,6 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
-codesign --force --sign - "$app/Contents/MacOS/traffic-log"
-codesign --force --sign - "$app"
+codesign --force --sign "${SIGN:--}" "$app/Contents/MacOS/traffic-log"
+codesign --force --sign "${SIGN:--}" "$app"
 echo "$app"

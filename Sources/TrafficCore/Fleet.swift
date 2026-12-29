@@ -35,21 +35,27 @@ public final class Fleet: @unchecked Sendable {
     private let reader: URL
     private let extra: [String]
     private let includeLocal = Flag()
+    private var onDisk: @Sendable (String, DiskPage) -> Void = { _, _ in }
     private let lock = NSLock()
     private var reports: [String: Report] = [:]
     private var remotes: [String: RemoteMachine] = [:]
     private let engine = Engine(), usage = UsageEngine()
     private let share: Share?
+    private let disks = DiskWatch()
+    private let asking = DispatchQueue(label: "disks")
 
     /// `reader` is the `traffic-log` program, which is copied to other Macs.
     /// `extra` names more SSH hosts to watch, beside the tailnet.
     /// `sharing` lets your other machines read this one over Tailscale.
     public init(reader: URL, extra: [String] = [], sharing: Bool = false) {
-        self.reader = reader; self.extra = extra; share = sharing ? Share() : nil
+        self.reader = reader; self.extra = extra; share = sharing ? Share(disks: disks) : nil
     }
 
     /// `onList` gets every known machine whenever the list changes, and `onReport` gets the news from one of them.
-    public func start(onList: @escaping @Sendable ([Machine]) -> Void, onReport: @escaping @Sendable (Report) -> Void) {
+    /// `onDisk` gets the answers to `ask`.
+    public func start(onList: @escaping @Sendable ([Machine]) -> Void, onReport: @escaping @Sendable (Report) -> Void,
+                      onDisk: @escaping @Sendable (String, DiskPage) -> Void = { _, _ in }) {
+        self.onDisk = onDisk
         let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "This Mac"
         let this = Machine(id: Fleet.here, name: name, destination: "", system: .mac, online: true)
         reports[this.id] = Report(machine: this)
@@ -93,8 +99,10 @@ public final class Fleet: @unchecked Sendable {
             remotes[machine.id] = remote
             remote.setIncludeLocal(includeLocal.value)
             remote.start { [weak self] news in
+                if case .disk(let page) = news { self?.onDisk(machine.id, page); return }
                 self?.update(machine.id, onReport) { report in
                     switch news {
+                    case .disk: break
                     case .traffic(let s): report.traffic = s; report.problem = nil
                     case .usage(let s): report.usage = s; report.problem = nil
                     case .problem(let text): report.traffic = nil; report.usage = nil; report.problem = text
@@ -111,6 +119,18 @@ public final class Fleet: @unchecked Sendable {
         reports[id] = report
         lock.unlock()
         onReport(report)
+    }
+
+    /// Asks a machine what is in a folder. Asking about a drive for the first time starts to measure
+    /// it, so ask again to see how far it has come.
+    public func ask(_ machine: String, _ request: DiskRequest) {
+        asking.async { [self] in
+            if machine == Fleet.here {
+                if let page = disks.page(request) { onDisk(machine, page) }
+            } else {
+                lock.withLock { remotes[machine] }?.ask(request)
+            }
+        }
     }
 
     public func setIncludeLocal(_ on: Bool) {

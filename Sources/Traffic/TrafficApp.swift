@@ -16,7 +16,7 @@ struct TrafficApp: App {
 
 /// What the list of apps is measured by.
 enum Measure: String, CaseIterable {
-    case cpu = "CPU", gpu = "GPU", memory = "Memory", speed = "Network", data = "Data"
+    case cpu = "CPU", gpu = "GPU", memory = "Memory", speed = "Network", data = "Data", disk = "Disk"
     var isNetwork: Bool { self == .data || self == .speed }
 }
 
@@ -46,6 +46,7 @@ struct AppInfo: Identifiable {
         case .cpu: usage?.load.cpu ?? 0
         case .gpu: usage?.load.gpu ?? 0
         case .memory: Double(usage?.load.memory ?? 0)
+        case .disk: 0
         }
     }
 
@@ -56,6 +57,7 @@ struct AppInfo: Identifiable {
         case .cpu: percent(usage?.load.cpu ?? 0)
         case .gpu: percent(usage?.load.gpu ?? 0)
         case .memory: memory(usage?.load.memory ?? 0)
+        case .disk: ""
         }
     }
 }
@@ -70,7 +72,10 @@ final class Model {
     private(set) var picked: [Pick] = []
     /// The last app picked on another machine, so that it can be compared with one here.
     private(set) var carried: Pick?
-    var measure = Measure.cpu
+    var measure = Measure.cpu { didSet { if measure == .disk, place == nil { lookInFullest() } } }
+    /// The folder being looked at on this machine, and what is known about it.
+    private(set) var place: DiskRequest?
+    private(set) var page: DiskPage?
     var includeLocal = false { didSet { fleet.setIncludeLocal(includeLocal) } }
 
     @ObservationIgnored private let fleet: Fleet
@@ -109,6 +114,8 @@ final class Model {
             // One redraw for each sample, however many machines there are.
             let interval = Double(Engine.interval), now = ProcessInfo.processInfo.systemUptime
             DispatchQueue.main.asyncAfter(deadline: .now() + interval - now.truncatingRemainder(dividingBy: interval)) { MainActor.assumeIsolated { self?.showNews() } }
+        }, onDisk: { [weak self] machine, page in
+            Task { @MainActor in self?.show(page, of: machine) }
         })
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [fleet] _ in fleet.stop() }
@@ -137,7 +144,54 @@ final class Model {
     func open(_ machine: String?) {
         if let first = picked.first, first.machine != machine, !first.app.isEmpty { carried = first }
         current = machine
+        place = nil
+        page = nil
+        if measure == .disk { if drives.isEmpty { measure = .cpu } else { lookInFullest() } }
         picked = machine.map { [Pick(machine: $0, app: "")] } ?? []
+    }
+
+    /// The drives that this machine can measure.
+    var drives: [Disk] {
+        guard let health = current.flatMap({ reports[$0]?.usage?.health }), health.measuresDisks == true else { return [] }
+        return health.disks
+    }
+
+    private func lookInFullest() {
+        func fullness(_ disk: Disk) -> Double { 1 - Double(disk.free) / Double(max(1, disk.total)) }
+        if let disk = drives.max(by: { fullness($0) < fullness($1) }) { look(in: disk.name) }
+    }
+
+    func look(in drive: String, _ path: [String] = []) {
+        let place = DiskRequest(drive: drive, path: path)
+        if place != self.place { self.place = place; page = nil }
+    }
+
+    /// Opens a machine at one of its drives.
+    func open(_ machine: String, drive: String) {
+        open(machine)
+        guard drives.contains(where: { $0.name == drive }) else { return }
+        look(in: drive)
+        measure = .disk
+    }
+
+    func measureAgain() {
+        guard let current, let place else { return }
+        page?.finished = nil
+        fleet.ask(current, DiskRequest(drive: place.drive, path: place.path, again: true))
+    }
+
+    /// Keeps asking for the open folder while its drive is being measured.
+    func followPlace() async {
+        guard let current, let place else { return }
+        while !Task.isCancelled {
+            if page?.finished == nil { fleet.ask(current, place) }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func show(_ page: DiskPage, of machine: String) {
+        // An answer about a folder that was left in the meantime is dropped.
+        if machine == current, page.drive == place?.drive, page.path == place?.path, page != self.page { self.page = page }
     }
 
     /// The names of the picked apps on this machine, for the list.

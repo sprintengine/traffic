@@ -9,10 +9,9 @@ struct FleetView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 20, alignment: .top)], alignment: .leading, spacing: 20) {
                 ForEach(model.machines.filter(\.online)) { machine in
-                    Button { model.open(machine.id) } label: {
-                        MachineCard(machine: machine, report: model.reports[machine.id])
-                    }
-                    .buttonStyle(.plain)
+                    MachineCard(machine: machine, report: model.reports[machine.id])
+                        .onTapGesture { model.open(machine.id) }
+                        .accessibilityAddTraits(.isButton)
                 }
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
@@ -22,6 +21,7 @@ struct FleetView: View {
 }
 
 struct MachineCard: View {
+    @Environment(Model.self) private var model
     let machine: Machine
     let report: Report?
     @State private var pointed = false
@@ -42,6 +42,8 @@ struct MachineCard: View {
                       share: Double(load.memory) / Double(max(1, usage.totalMemory)))
                 ForEach(usage.health?.disks ?? [], id: \.name) { disk in
                     Meter(name: disk.name, text: "\(size(disk.free)) free", share: 1 - Double(disk.free) / Double(max(1, disk.total)))
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.open(machine.id, drive: disk.name) }
                 }
                 HStack {
                     Text("Network")
