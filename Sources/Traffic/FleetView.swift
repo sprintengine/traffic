@@ -40,6 +40,8 @@ struct MachineCard: View {
                 if machine.system != .linux { Meter(name: "GPU", text: percent(load.gpu), share: load.gpu) }
                 Meter(name: "Memory", text: "\(memory(load.memory)) of \(wholeSize(usage.totalMemory))",
                       share: Double(load.memory) / Double(max(1, usage.totalMemory)))
+                if let celsius = load.temperature { Meter(name: machine.temperatureName, text: degrees(celsius), share: celsius / 100) }
+                if let fan = load.fan { Meter(name: machine.fanName, text: fanSpeed(fan, top: usage.health?.fanTop), share: fan) }
                 ForEach(usage.health?.disks ?? [], id: \.name) { disk in
                     Meter(name: disk.name, text: "\(size(disk.free)) free", share: 1 - Double(disk.free) / Double(max(1, disk.total)))
                         .contentShape(Rectangle())

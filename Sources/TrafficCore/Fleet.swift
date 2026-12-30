@@ -157,7 +157,7 @@ enum FleetCommand {
     struct MachineOut: Encodable {
         let id, name, system, status: String
         var problem: String?, version: String?, uptime_seconds: Int?
-        var cpu_percent, gpu_percent: Double?, memory_used_bytes, memory_total_bytes, swap_used_bytes: Int64?
+        var cpu_percent, gpu_percent, temperature_celsius, fan_percent, fan_rpm: Double?, memory_used_bytes, memory_total_bytes, swap_used_bytes: Int64?
         var network_bytes_per_second: Rate?, disks: [DiskOut]?, warnings: [String] = [], apps: [AppOut] = []
     }
     struct Out: Encodable { let time: String, machines: [MachineOut] }
@@ -223,6 +223,9 @@ enum FleetCommand {
         out.uptime_seconds = usage.health.map { Int($0.uptime) }
         out.cpu_percent = percent(load.cpu)
         out.gpu_percent = machine.system != .linux ? percent(load.gpu) : nil
+        out.temperature_celsius = load.temperature.map { ($0 * 10).rounded() / 10 }
+        out.fan_percent = load.fan.map(percent)
+        if let fan = load.fan, let top = usage.health?.fanTop { out.fan_rpm = (fan * top).rounded() }
         out.memory_used_bytes = load.memory
         out.memory_total_bytes = usage.totalMemory
         out.swap_used_bytes = usage.health?.swapUsed

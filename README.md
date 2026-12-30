@@ -1,6 +1,6 @@
 # Traffic
 
-A Mac app that shows how all your computers are doing: CPU, GPU, memory, disks and network. Open a machine to see each app on it, what the app's traffic is for, and which of its windows or helpers are busy. Helpers and terminal commands count under the app that started them.
+A Mac app that shows how all your computers are doing: CPU, GPU, memory, temperature, fan, disks and network. Open a machine to see each app on it, what the app's traffic is for, and which of its windows or helpers are busy. Helpers and terminal commands count under the app that started them.
 
 ![Four computers, each with its CPU, GPU, memory, disks and network](docs/fleet.png)
 
@@ -53,6 +53,8 @@ macOS ties Full Disk Access to the signature. Set `SIGN` to the name of a signin
 - On Linux without admin rights, only TCP connections of your own programs belong to an app. The machine's total covers everything.
 - On Windows, traffic for each app needs an SSH login with admin rights, and covers TCP only. The machine's total covers everything.
 - `traffic-log disk` runs with the permissions of your terminal, so macOS can ask about a protected folder.
+- On a Mac, the temperature is the hottest sensor in the chip, and it needs an Apple chip. Apple doesn't document these sensors, so a macOS update can make the temperature and the fan disappear.
+- On Windows, the temperature and the fan are those of an NVIDIA graphics card, and the fan is a percentage. Windows has no dependable way to read the processor's temperature or the case fans. Linux machines show neither.
 - Only Macs can show what is on their drives.
 - When copies of a file share their space on a drive, each copy is counted in full. So folders can add up to more than the drive holds.
 - Totals start when you open the app.

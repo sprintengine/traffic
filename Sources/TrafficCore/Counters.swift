@@ -6,7 +6,7 @@ final class CounterReader {
     private struct Line: Decodable {
         struct Proc: Decodable { let pid: Int32, app: String, label: String, seconds: Double, memory: Int64, started: Double, gpu: Double?, args: [String]? }
         struct Socket: Decodable { let pid: Int32, proto: String, local: String, lport: Int, remote: String, rport: Int, down: Int64, up: Int64 }
-        let cores: Int, memoryTotal: Int64, memoryUsed: Int64, cpu: Double, gpu: Double?, net: [Int64], health: Health
+        let cores: Int, memoryTotal: Int64, memoryUsed: Int64, cpu: Double, gpu: Double?, temperature: Double?, fan: Double?, net: [Int64], health: Health
         let names: [String: [String]], totals: [String: [Int64]], sockets: [Socket], listening: [String: Int32]
         let procs: [Proc]
     }
@@ -59,7 +59,10 @@ final class CounterReader {
                                               findStart: { [unowned self] in started[$0].map(Date.init(timeIntervalSince1970:)) })
         self.usage = usage
         let readings = Dictionary(uniqueKeysWithValues: line.procs.map { ($0.pid, UsageEngine.Reading(seconds: $0.seconds, memory: $0.memory, gpu: $0.gpu ?? 0)) })
-        var snapshot = usage.add(readings, whole: Load(cpu: line.cpu, gpu: line.gpu ?? 0, memory: line.memoryUsed), at: time)
+        var whole = Load(cpu: line.cpu, gpu: line.gpu ?? 0, memory: line.memoryUsed)
+        whole.temperature = line.temperature
+        whole.fan = line.fan
+        var snapshot = usage.add(readings, whole: whole, at: time)
         snapshot.totalMemory = line.memoryTotal
         snapshot.health = line.health
         let running = Set(readings.keys)

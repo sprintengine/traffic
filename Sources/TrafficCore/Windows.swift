@@ -39,6 +39,11 @@ enum WindowsReader {
         [DllImport("iphlpapi.dll")] static extern int SetPerTcp6ConnectionEStats(byte[] row, int kind, byte[] rw, int version, int size, int offset);
         [DllImport("iphlpapi.dll")] static extern int GetIfTable2(out IntPtr table);
         [DllImport("iphlpapi.dll")] static extern void FreeMibTable(IntPtr table);
+        [DllImport("nvml.dll")] static extern int nvmlInit_v2();
+        [DllImport("nvml.dll")] static extern int nvmlDeviceGetCount_v2(out int count);
+        [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(int index, out IntPtr card);
+        [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperature(IntPtr card, int sensor, out int degrees);
+        [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeed(IntPtr card, out int percent);
 
         class Proc { public int Pid, Parent; public long Created, Time, Memory; public string Name; }
         class Known { public long Created; public string App, Label, Path; public List<string> Args; }
@@ -281,6 +286,29 @@ enum WindowsReader {
             return Math.Min(1, most);
         }
 
+        // The hottest card and the fastest fan. Only NVIDIA's driver tells, and only while it is installed.
+        static List<IntPtr> cards;
+
+        static string Cooling() {
+            try {
+                if (cards == null) {
+                    cards = new List<IntPtr>();
+                    int count;
+                    if (nvmlInit_v2() == 0 && nvmlDeviceGetCount_v2(out count) == 0)
+                        for (int i = 0; i < count; i++) {
+                            IntPtr card;
+                            if (nvmlDeviceGetHandleByIndex_v2(i, out card) == 0) cards.Add(card);
+                        }
+                }
+                int degrees = -1, percent = -1, value;
+                foreach (IntPtr card in cards) {
+                    if (nvmlDeviceGetTemperature(card, 0, out value) == 0) degrees = Math.Max(degrees, value);
+                    if (nvmlDeviceGetFanSpeed(card, out value) == 0) percent = Math.Max(percent, value);
+                }
+                return (degrees > 0 ? ",\"temperature\":" + degrees : "") + (percent >= 0 ? ",\"fan\":" + Number(Math.Min(1, percent / 100.0)) : "");
+            } catch (Exception) { return ""; }
+        }
+
         static string Quote(string text) {
             StringBuilder b = new StringBuilder("\"");
             foreach (char c in text) {
@@ -370,7 +398,7 @@ enum WindowsReader {
                 long[] net = Network();
                 StringBuilder b = new StringBuilder(1 << 16);
                 b.Append("{\"cores\":").Append(Environment.ProcessorCount).Append(",\"memoryTotal\":").Append(total)
-                    .Append(",\"memoryUsed\":").Append(total - free).Append(",\"cpu\":").Append(Number(cpu)).Append(",\"gpu\":").Append(Number(busy))
+                    .Append(",\"memoryUsed\":").Append(total - free).Append(",\"cpu\":").Append(Number(cpu)).Append(",\"gpu\":").Append(Number(busy)).Append(Cooling())
                     .Append(",\"net\":[").Append(net[0]).Append(',').Append(net[1]).Append("],\"names\":{},\"totals\":{");
                 bool first = true;
                 foreach (KeyValuePair<int, long[]> t in totals) {
