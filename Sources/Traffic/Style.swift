@@ -74,9 +74,9 @@ func percent(_ share: Double) -> String { String(format: share < 0.0995 ? "%.1f%
 
 func degrees(_ celsius: Double) -> String { String(format: "%.0f °C", celsius) }
 
-/// In turns per minute when the top speed is known, otherwise as a share of it.
+/// In turns per minute, to the nearest ten, when the top speed is known. Otherwise as a share of it.
 func fanSpeed(_ share: Double, top: Double?) -> String {
-    top.map { "\(Int((share * $0).rounded()).formatted()) RPM" } ?? String(format: "%.0f%%", share * 100)
+    top.map { "\((Int((share * $0 / 10).rounded()) * 10).formatted()) RPM" } ?? String(format: "%.0f%%", share * 100)
 }
 
 extension Machine {
