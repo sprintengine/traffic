@@ -161,6 +161,30 @@ final class TrafficCoreTests: XCTestCase {
         XCTAssertEqual(Machine.parse(Data(status.utf8), hosts: ["pc": "my-pc"]).last?.destination, "my-pc")
     }
 
+    func testLeavesOutSensorsThatMakeNoSense() {
+        XCTAssertEqual(Sensors.hottest([-22.1, 0, 38.6, 35, 900]), 38.6)
+        XCTAssertNil(Sensors.hottest([-22.1]))
+        XCTAssertTrue(Sensors.isChip("PMU tdie1"))
+        XCTAssertFalse(Sensors.isChip("PMU tcal"))
+        XCTAssertFalse(Sensors.isChip("gas gauge battery"))
+    }
+
+    func testReadsTheTemperatureAndFanOfAPC() throws {
+        func line(_ more: String) -> Data {
+            Data("""
+            {"cores":4,"memoryTotal":100,"memoryUsed":50,"cpu":0.5,"gpu":0.1\(more),"net":[0,0],"names":{},"totals":{},"sockets":[],"listening":{},
+            "health":{"system":"Windows 11","uptime":1,"swapUsed":0,"disks":[],"lowOnMemory":false,"hot":false},"procs":[]}
+            """.utf8)
+        }
+        let reader = CounterReader()
+        _ = try reader.read(line(#","temperature":61,"fan":0.4"#), includeLocal: false)
+        let load = try XCTUnwrap(reader.read(line(#","temperature":62,"fan":0"#), includeLocal: false).usage).everything
+        XCTAssertEqual(load.load.temperature, 62)
+        XCTAssertEqual(load.history.last?.fan, 0)
+        // A PC without an NVIDIA card.
+        XCTAssertNil(try XCTUnwrap(reader.read(line(""), includeLocal: false).usage).everything.load.temperature)
+    }
+
     func testSharesOnlyWithTheSameAccount() {
         let status: [String: Any] = ["Self": ["UserID": 7]]
         XCTAssertTrue(Tailscale.sameOwner(status: status, who: ["Node": ["User": 7]]))

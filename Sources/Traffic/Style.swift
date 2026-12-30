@@ -72,6 +72,19 @@ func speed(_ bytes: Int64) -> String { size(bytes) + "/s" }
 
 func percent(_ share: Double) -> String { String(format: share < 0.0995 ? "%.1f%%" : "%.0f%%", share * 100) }
 
+func degrees(_ celsius: Double) -> String { String(format: "%.0f °C", celsius) }
+
+/// In turns per minute when the top speed is known, otherwise as a share of it.
+func fanSpeed(_ share: Double, top: Double?) -> String {
+    top.map { "\(Int((share * $0).rounded()).formatted()) RPM" } ?? String(format: "%.0f%%", share * 100)
+}
+
+extension Machine {
+    /// A PC only tells about its graphics card.
+    var temperatureName: String { system == .windows ? "GPU temperature" : "Temperature" }
+    var fanName: String { system == .windows ? "GPU fan" : "Fan" }
+}
+
 /// Memory is counted in powers of 1024, so that a 16 GB Mac says 16 GB.
 func memory(_ bytes: Int64) -> String {
     let mb = Double(bytes) / 1_048_576

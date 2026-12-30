@@ -37,6 +37,8 @@ public struct Health: Codable, Sendable, Equatable {
     public var hot: Bool
     /// Whether this machine can say what is on its disks. Linux, Windows and older copies of Traffic can't.
     public var measuresDisks: Bool?
+    /// The top speed of the fan in turns per minute, when it is known.
+    public var fanTop: Double?
 
     static func ofThisMac() -> Health {
         let version = ProcessInfo.processInfo.operatingSystemVersion

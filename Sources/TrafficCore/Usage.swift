@@ -6,6 +6,10 @@ public struct Load: Equatable, Codable, Sendable {
     /// The share of the GPU's time, from 0 to 1.
     public var gpu = 0.0
     public var memory: Int64 = 0
+    /// Only for a whole machine, in degrees Celsius: the chip of a Mac, or the graphics card of a PC.
+    public var temperature: Double?
+    /// Only for a whole machine: how fast its fan turns, as a share of its top speed.
+    public var fan: Double?
     public init(cpu: Double = 0, gpu: Double = 0, memory: Int64 = 0) { self.cpu = cpu; self.gpu = gpu; self.memory = memory }
     static func += (a: inout Load, b: Load) { a.cpu += b.cpu; a.gpu += b.gpu; a.memory += b.memory }
 }
@@ -94,6 +98,7 @@ public final class UsageEngine: @unchecked Sendable {
 
     public func start(onUpdate: @escaping @Sendable (UsageSnapshot) -> Void) {
         Thread.detachNewThread { [self] in
+            let sensors = Sensors()
             while true {
                 autoreleasepool {
                     var readings = UsageEngine.readAll()
@@ -102,8 +107,12 @@ public final class UsageEngine: @unchecked Sendable {
                     if !readings.isEmpty {
                         var whole = wholeMac()
                         whole.gpu = gpu.whole
+                        whole.temperature = sensors.temperature()
+                        let fan = sensors.fan()
+                        whole.fan = fan?.share
                         var snapshot = add(readings, whole: whole, at: ProcessInfo.processInfo.systemUptime)
                         snapshot.health = Health.ofThisMac()
+                        snapshot.health?.fanTop = fan?.top
                         onUpdate(snapshot)
                     }
                 }

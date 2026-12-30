@@ -176,6 +176,9 @@ struct DetailView: View {
                 if hasGPU { gpu(apps[0]) }
                 memoryUse(apps[0])
             }
+            if let load = apps[0].usage?.load, load.temperature != nil || load.fan != nil {
+                HStack(alignment: .top, spacing: 18) { temperature(apps[0]); fan(apps[0]) }
+            }
         } else {
             columns(cpu)
             if hasGPU { columns(gpu) }
@@ -193,6 +196,20 @@ struct DetailView: View {
     private func gpu(_ app: AppInfo) -> some View {
         UsageChart(name: "GPU", now: app.usage.map { percent($0.load.gpu) } ?? "Not running",
                    values: app.usage?.history.map(\.gpu) ?? [], top: top(whole: 1, \.gpu), format: percent, hovered: $hovered)
+    }
+
+    @ViewBuilder private func temperature(_ app: AppInfo) -> some View {
+        if let now = app.usage?.load.temperature {
+            UsageChart(name: app.machine.temperatureName, now: degrees(now), values: app.usage?.history.map { $0.temperature ?? 0 } ?? [],
+                       top: 100, format: degrees, hovered: $hovered)
+        }
+    }
+
+    @ViewBuilder private func fan(_ app: AppInfo) -> some View {
+        if let now = app.usage?.load.fan {
+            UsageChart(name: app.machine.fanName, now: fanSpeed(now, top: app.fanTop), values: app.usage?.history.map { $0.fan ?? 0 } ?? [],
+                       top: 1, format: { fanSpeed($0, top: app.fanTop) }, hovered: $hovered)
+        }
     }
 
     private func cpu(_ app: AppInfo) -> some View {

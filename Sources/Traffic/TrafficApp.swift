@@ -33,6 +33,7 @@ struct AppInfo: Identifiable {
     let traffic: AppTraffic?
     let usage: AppUsage?
     let totalMemory: Int64
+    let fanTop: Double?
 
     var isWhole: Bool { id.app.isEmpty }
     var isHere: Bool { machine.id == Fleet.here }
@@ -228,7 +229,7 @@ final class Model {
         let ids: [String] = measure.isNetwork ? Array(traffic.keys) : Array(usage.keys)
         let tie = measure.isNetwork ? Measure.data : .memory
         return ids.map { id in
-            AppInfo(id: Pick(machine: current, app: id), machine: report.machine, traffic: traffic[id], usage: usage[id], totalMemory: report.usage?.totalMemory ?? 0)
+            AppInfo(id: Pick(machine: current, app: id), machine: report.machine, traffic: traffic[id], usage: usage[id], totalMemory: report.usage?.totalMemory ?? 0, fanTop: nil)
         }
         .sorted { ($0.amount(measure), $0.amount(tie), $1.id.app) > ($1.amount(measure), $1.amount(tie), $0.id.app) }
     }
@@ -243,6 +244,6 @@ final class Model {
         return AppInfo(id: pick, machine: report.machine,
                        traffic: pick.app.isEmpty ? report.traffic?.everything : report.traffic?.apps.first { $0.id == pick.app },
                        usage: pick.app.isEmpty ? report.usage?.everything : report.usage?.apps.first { $0.id == pick.app },
-                       totalMemory: report.usage?.totalMemory ?? 0)
+                       totalMemory: report.usage?.totalMemory ?? 0, fanTop: report.usage?.health?.fanTop)
     }
 }
